@@ -1317,6 +1317,56 @@ def parse_sml_hex_output(raw):
     )
 
 
+
+def dd3_mode_d(payload):
+    """FTDI at 8N1 captures the parity bit of 7E1 as bit 7."""
+    from types import SimpleNamespace
+    try:
+        wire = bytes.fromhex(payload.decode("ascii"))
+    except (UnicodeError, ValueError):
+        return None
+    data = bytes(b & 0x7f for b in wire)
+    starts = list(re.finditer(rb"/EBZ[0-9]DD3", data, re.I))
+    if not starts:
+        return None
+    for i in reversed(range(len(starts))):
+        start = starts[i].start()
+        stop = starts[i+1].start() if i+1 < len(starts) else len(data)
+        end = data.find(b"!", start, stop)
+        if end < 0 or any(b.bit_count() % 2 for b in wire[start:end+1]):
+            continue
+        lines = data[start:end].decode("ascii").splitlines()
+        if not lines or not re.fullmatch(r"/[ -~]+", lines[0]):
+            continue
+        values = []
+        fields = {}
+        for line in lines[1:]:
+            if not line.strip():
+                continue
+            match = re.fullmatch(r"((?:\d+-\d+:)?([0-9A-Za-z]+\.\d+\.\d+)(?:\*\d+)?)\(([ -~]*)\)", line.strip())
+            if not match:
+                break
+            code, base, raw = match.groups()
+            if base in fields:
+                break
+            fields[base] = raw
+            value = unit = None
+            number = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)[* ]([A-Za-z0-9/]+)", raw)
+            if number:
+                value, unit = number.groups()
+            values.append(SimpleNamespace(code=code, base_code=base, raw=raw,
+                                          value=value, unit=unit, groups=None))
+        else:
+            uid = fields.get("96.1.0", "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9._-]{6,40}", uid) or not uid.strip("0"):
+                continue
+            if not re.fullmatch(r"\d+(?:\.\d+)?[* ]kWh", fields.get("1.8.0", "")):
+                continue
+            # Legacy bcc_valid is the protocol-neutral validity flag, not proof of BCC.
+            return LiveMessage("iec_mode_d", values, True, uid)
+    raise RuntimeError("DD3 erkannt, aber kein vollständiges, paritätsgültiges Telegramm mit Geräte-ID und Bezug. Bitte erneut lesen.")
+
+
 def run_sml_reader(device, quiet_timeout=False):
     if not SML_READER.is_file():
         if quiet_timeout:
@@ -1324,7 +1374,7 @@ def run_sml_reader(device, quiet_timeout=False):
         raise RuntimeError("SML-Reader nicht gefunden")
 
     print(f"\nUSB-Geraet: {device}")
-    print("Pruefe passiv auf SML ...\n")
+    print("Passiver Empfang (SML / Mode D) ...\n" if quiet_timeout else "Pruefe passiv auf SML ...\n")
 
     result = subprocess.run(
         ["termux-usb", "-r", "-e", str(SML_READER), device],
@@ -1336,6 +1386,10 @@ def run_sml_reader(device, quiet_timeout=False):
     # Exit 10 ist der definierte "kein SML im Zeitfenster"-Status.
     # Im Automatikmodus ist das ein normaler Protokoll-Fallback und wird
     # deshalb nicht als Fehler auf stderr ausgegeben.
+    if quiet_timeout and result.returncode in (0, 10) and result.stdout:
+        mode_d = dd3_mode_d(result.stdout)
+        if mode_d is not None:
+            return mode_d
     if result.returncode == 10:
         return None
 
@@ -1369,7 +1423,7 @@ def read_live_message():
     if mode in ("auto", "sml"):
         sml = run_sml_reader(device, quiet_timeout=(mode == "auto"))
         if sml is not None:
-            print("\nProtokoll erkannt: SML")
+            print("\nProtokoll erkannt: " + ("IEC 62056-21 Mode D" if sml.protocol == "iec_mode_d" else "SML"))
             return sml
         if mode == "sml":
             raise RuntimeError(
@@ -1411,6 +1465,10 @@ def meter_identity(message):
             "technical_source": "sml",
             "factory_number": None,
         }
+
+    if protocol == "iec_mode_d":
+        return {"technical_id": message.meter_uid, "technical_source": "obis:96.1.0",
+                "factory_number": None}
 
     zero_id = _clean_identity_value(get_raw(message, "0.0.0"))
     factory = _clean_identity_value(get_raw(message, "C.1.0"))
@@ -1696,7 +1754,7 @@ def print_compact(message, meter, reading_id, read_at):
     print(f"Zaehler:       {meter['name']}")
     print(f"Zaehlernummer: {meter_display_number(meter)}")
     print(f"Messzeitpunkt: {format_datetime(read_at)}")
-    check_name = "CRC" if getattr(message, "protocol", "") == "sml" else "BCC"
+    check_name = {"sml": "CRC", "iec_mode_d": "Parität"}.get(getattr(message, "protocol", ""), "BCC")
     print(f"Protokoll:     {getattr(message, 'protocol', '-')}")
     print(f"{check_name + ':':<14}{'OK' if message.bcc_valid else 'FEHLER'}\n")
 
@@ -1727,7 +1785,7 @@ def print_stored_reading(reading, show_all=False, show_monthly=False):
     print(f"Zaehlernummer: {meter_display_number(meter) if meter is not None else reading['meter_uid']}")
     print(f"Messzeitpunkt: {format_datetime(reading['read_at'])}")
     protocol = reading["protocol"] if "protocol" in reading.keys() else None
-    check_name = "CRC" if protocol == "sml" else "BCC"
+    check_name = {"sml": "CRC", "iec_mode_d": "Parität"}.get(protocol, "BCC")
     print(f"{check_name + ':':<14}{'OK' if reading['bcc_valid'] else 'FEHLER'}\n")
 
     for code, label in IMPORTANT_VALUES:
@@ -1778,7 +1836,7 @@ def show_history(meter_id=None):
             f"{format_stored_value(get_stored_entry(values, '1.8.0'))}"
         )
         protocol = reading["protocol"] if "protocol" in reading.keys() else None
-        check_name = "CRC" if protocol == "sml" else "BCC"
+        check_name = {"sml": "CRC", "iec_mode_d": "Parität"}.get(protocol, "BCC")
         print(
             f"    {check_name + ':':<14}"
             f"{'OK' if reading['bcc_valid'] else 'FEHLER'}"
@@ -1919,7 +1977,7 @@ def perform_live_read(show_all=False):
 
     if not message.bcc_valid:
         raise RuntimeError(
-            f"{'CRC' if getattr(message, 'protocol', '') == 'sml' else 'BCC'}-Pruefung "
+            f"{dict(sml='CRC', iec_mode_d='Parität').get(getattr(message, 'protocol', ''), 'BCC')}-Pruefung "
             "fehlgeschlagen. Messung wird nicht gespeichert."
         )
 
@@ -2021,7 +2079,7 @@ def perform_measurement_series(count, interval_seconds):
             try:
                 message = read_live_message()
                 if not message.bcc_valid:
-                    check = "CRC" if getattr(message, "protocol", "") == "sml" else "BCC"
+                    check = {"sml": "CRC", "iec_mode_d": "Parität"}.get(getattr(message, "protocol", ""), "BCC")
                     raise RuntimeError(
                         f"{check}-Pruefung fehlgeschlagen. Messung wird nicht gespeichert."
                     )
@@ -3454,7 +3512,7 @@ def export_overview_txt(meter, period):
 
     for reading in readings:
         protocol = reading["protocol"] or "-"
-        check = "CRC" if protocol == "sml" else "BCC"
+        check = {"sml": "CRC", "iec_mode_d": "Parität"}.get(protocol, "BCC")
         lines.extend([
             format_datetime(reading["read_at"]),
             f"Protokoll:     {protocol}",
@@ -3555,7 +3613,7 @@ def export_all_txt(meter, period):
 
     for reading in readings:
         protocol = reading["protocol"] or "-"
-        check = "CRC" if protocol == "sml" else "BCC"
+        check = {"sml": "CRC", "iec_mode_d": "Parität"}.get(protocol, "BCC")
         lines.extend([
             "-" * 60,
             f"Messung #{reading['id']}  {format_datetime(reading['read_at'])}",

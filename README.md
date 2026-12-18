@@ -22,7 +22,8 @@ measurement series and privacy-conscious diagnostic reports.
 
 - IEC 62056-21 meter reading
 - SML meter reading
-- automatic SML -> IEC 62056-21 detection
+- automatic passive SML / eBZ DD3 Mode D detection, then active IEC 62056-21 fallback
+- eBZ DD3-ODZ1 passive Mode D (9600 baud, 7E1) in automatic mode; see [hardware test matrix](TESTED_METERS.md) for verified scope and limitations
 - FTDI-based optical USB read heads via Android USB OTG
 - local SQLite storage
 - multiple meters with stable meter identities
