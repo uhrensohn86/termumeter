@@ -89,7 +89,7 @@ increase. Power under load, export direction, tariff/history registers, other
 DD3 variants and generic Mode D support have not been independently validated.
 The dedicated diagnostic-report path and explicit IEC-only mode are not covered
 by this DD3 test; use automatic mode. The local web interface was also used for
-readouts, but is not part of this repository update. No raw telegrams, serial
+readouts. No raw telegrams, serial
 numbers or measured register values are published.
 
 ## Optical read heads

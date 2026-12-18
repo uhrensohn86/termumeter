@@ -49,6 +49,10 @@ printf '  Clang:   %s\n' "$(clang --version | head -n 1)"
 printf '  libusb:  %s\n' "$(pkg-config --modversion libusb-1.0)"
 printf '  USB-API: termux-usb vorhanden\n\n'
 
+for file in web.py web_tariffs.py ha_sync.py web-service.sh web_assets/style.css web_assets/app.js; do
+    [[ -s "$SCRIPT_DIR/$file" ]] || die "$file fehlt oder ist leer"
+done
+umask 077
 mkdir -p "$DATA_DIR"
 
 printf 'Pruefe Python-Quellen ...\n'
@@ -56,7 +60,7 @@ python -m py_compile \
     "$SCRIPT_DIR/meter.py" \
     "$SCRIPT_DIR/storage.py" \
     "$SCRIPT_DIR/protocols/iec62056.py" \
-    "$SCRIPT_DIR/protocols/sml.py"
+    "$SCRIPT_DIR/protocols/sml.py" "$SCRIPT_DIR/web.py" "$SCRIPT_DIR/ha_sync.py" "$SCRIPT_DIR/web_tariffs.py"
 printf 'Python-Quellen: OK\n\n'
 
 printf 'Kompiliere USB-Reader ...\n'
@@ -71,3 +75,4 @@ printf '  USB-Tastkopf nach der USB-Berechtigung.\n'
 printf '\nStart:\n'
 printf '  cd %q\n' "$SCRIPT_DIR"
 printf '  python meter.py\n'
+printf '  bash web-service.sh start  # http://[::1]:8080/\n'

@@ -407,7 +407,7 @@ _ORIGINAL_INPUT = builtins.input
 # English is the public/default UI language. The existing German source strings
 # remain the canonical fallback so the reader/protocol logic is untouched.
 _EN_REPLACEMENTS = {
-    "Automatisch (SML -> IEC)": "Automatic (SML -> IEC)",
+    "Automatisch (SML / DD3 Mode D -> IEC)": "Automatic (SML / DD3 Mode D -> IEC)",
     "NEUE ZAEHLERAUSLESUNG": "NEW METER READING",
     "LETZTE AUSLESUNG": "LAST READING",
     "AUSWERTUNG": "ANALYSIS",
@@ -741,10 +741,10 @@ def input(prompt=""):
 
 def protocol_mode_label(mode):
     return {
-        "auto": "Automatisch (SML -> IEC)",
+        "auto": "Automatisch (SML / DD3 Mode D -> IEC)",
         "sml": "Nur SML",
         "iec": "Nur IEC 62056-21",
-    }.get(mode, "Automatisch (SML -> IEC)")
+    }.get(mode, "Automatisch (SML / DD3 Mode D -> IEC)")
 
 
 def meter_display_number(meter):
@@ -1362,7 +1362,7 @@ def dd3_mode_d(payload):
                 continue
             if not re.fullmatch(r"\d+(?:\.\d+)?[* ]kWh", fields.get("1.8.0", "")):
                 continue
-            # Legacy bcc_valid is the protocol-neutral validity flag, not proof of BCC.
+            # Legacy bcc_valid also serves as the validity flag for SML/CRC.
             return LiveMessage("iec_mode_d", values, True, uid)
     raise RuntimeError("DD3 erkannt, aber kein vollständiges, paritätsgültiges Telegramm mit Geräte-ID und Bezug. Bitte erneut lesen.")
 
@@ -3955,7 +3955,7 @@ def menu_settings():
         ui_section("PROTOKOLL")
         print(f"Aktuell: {protocol_mode_label(mode)}\n")
         ui_section("AUSWAHL")
-        print("[1] Automatisch (SML -> IEC)")
+        print("[1] Automatisch (SML / DD3 Mode D -> IEC)")
         print("[2] Nur SML")
         print("[3] Nur IEC 62056-21")
         print("[4] Diagnose / Supportbericht")

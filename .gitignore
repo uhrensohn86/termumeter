@@ -1,7 +1,12 @@
-# Laufzeitdaten / persoenliche Daten
-data/*.db
-data/*.db-*
-data/settings.json
+/data/
+/vor-dd3-*/
+*.vor-*
+*.zip
+*.sqlite*
+*.db*
+*.pid
+.env*
+
 
 # Python
 __pycache__/

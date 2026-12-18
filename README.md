@@ -20,6 +20,10 @@ measurement series and privacy-conscious diagnostic reports.
 
 ## Features
 
+- local web UI for USB reads, history and meter management
+- dated electricity tariffs with prorated monthly fees
+- optional manual and scheduled HeimEnergie sync to Home Assistant
+
 - IEC 62056-21 meter reading
 - SML meter reading
 - automatic passive SML / eBZ DD3 Mode D detection, then active IEC 62056-21 fallback
@@ -102,6 +106,28 @@ python meter.py
 
 Android may ask for permission to access the connected USB read head.
 
+## Local web interface
+
+After installation, run the following commands in the project directory.
+
+```sh
+bash web-service.sh start
+bash web-service.sh status
+```
+
+Open [localhost](http://localhost:8080/) or [IPv6 loopback](http://[::1]:8080/)
+on the same Android device. The service listens on ::1 and has no user login.
+Keep port 8080 private. Use the home page to start a USB read and grant the
+Android USB prompt. Select a meter to inspect readings, edit its label or
+review consumption. Under Electricity tariff, create a dated contract and
+record new prices with their effective dates. The monthly fee is prorated.
+A price change between two readings can leave the energy cost unknown.
+
+Use `bash web-service.sh stop` before updating and `bash web-service.sh restart`
+after a configuration change. Use `bash web-service.sh foreground` for direct
+output. An optional launcher can use the start command followed by
+`termux-open-url 'http://[::1]:8080/'`. No launcher changes are required.
+
 ## Updating
 
 For a Git-based installation:
@@ -127,6 +153,9 @@ Local readings and settings are stored below `data/`, including:
 ```text
 data/meter-reader.db
 data/settings.json
+data/heimenergie-pairing.json
+data/heimenergie-sync.json
+data/web.log
 ```
 
 These files are excluded from Git and are **not part of the public repository or
@@ -153,8 +182,10 @@ compatibility diagnosis.
 ### IEC 62056-21
 
 TermuMeter supports the optical IEC 62056-21 communication used by several
-tested meters, including Mode C baud-rate switching. Telegram BCC is checked
-before a reading is treated as valid.
+tested meters, including Mode C baud-rate switching. Active IEC readings require a valid BCC.
+For the eBZ DD3-ODZ1 select automatic mode. The passive Mode D path checks
+even parity and block structure. No BCC was observed in the test capture.
+The legacy database column bcc_valid represents validation for each protocol.
 
 A compatibility path for an observed EFR STX-less telegram variant is also
 included.
@@ -170,7 +201,7 @@ Meter identification supports the standard `96.1.0` path and the observed
 
 ## Tested electricity meters
 
-TermuMeter has been tested with 18 electricity meter models/families using real hardware during development. The full compatibility list, protocol coverage, recent regression checks and optical read-head status are maintained in [TESTED_METERS.md](TESTED_METERS.md).
+TermuMeter has been tested with 19 electricity meter models/families using real hardware during development. The full compatibility list, protocol coverage, recent regression checks and optical read-head status are maintained in [TESTED_METERS.md](TESTED_METERS.md).
 
 A listed model does not imply that every firmware version, utility configuration or optical interface variant will behave identically.
 
@@ -249,7 +280,7 @@ for the options provided by the installed version.
 
 ## Known limitations
 
-This first beta intentionally favors predictable behavior over broad automatic
+This beta intentionally favors predictable behavior over broad automatic
 guessing.
 
 - only one connected USB device is currently supported
@@ -258,14 +289,44 @@ guessing.
 - the manual meter-ID fallback still needs real unsupported-ID hardware testing
 - `&NN` historical/reset entries are stored but not shown as normal monthly values
 - `--file` currently targets IEC parsing
-- Home Assistant integration is planned but not yet implemented
 - USB read heads using transports other than the currently supported FTDI path
   may require additional implementation
 
-## Home Assistant
+## Home Assistant and HeimEnergie
 
-The database already supports selecting a meter for future Home Assistant use,
-but Home Assistant synchronization is **not part of this beta release yet**.
+Sync is optional. It requires a compatible TermuMeter receiver in Home Assistant,
+installed separately. First save a reading with total import (1.8.0), then run
+
+```sh
+python ha_sync.py setup
+```
+
+Select the household meter by its local ID and enter the Home Assistant base
+URL including scheme and port. Use HTTPS with a trusted certificate. Plain
+HTTP exposes the webhook key and readings to anyone observing the connection.
+Enter the displayed key in the receiver. Keep the key and data directory private.
+Running setup again displays the existing key. This pairing is separate from
+the terminal menu's HA meter flag.
+
+```sh
+bash web-service.sh restart
+python ha_sync.py send
+```
+
+The home page now offers **Jetzt abgleichen** and an optional automatic
+interval from 30 seconds to 30 days. Automatic sync runs while the web service
+is active and skips unchanged data. Each transfer sends validated import
+history and available monthly points for the paired meter, with local record
+IDs, timestamps and the latest available delta. The receiver must confirm the
+reading ID and both batch counts. Changing meter resolution may distort deltas.
+To disable sync, stop the service and move both HeimEnergie JSON files (if
+present) to private storage outside the checkout before restarting.
+
+## Tests
+
+Run `python -m unittest discover -s tests -v` from the repository root.
+Tests use synthetic data, temporary SQLite storage and loopback HTTP.
+They do not require a USB reader or a live Home Assistant instance.
 
 ## Support and diagnostics
 
